@@ -1682,7 +1682,7 @@ static JSValue js_std_file_readAs(JSContext *ctx, JSValueConst this_val,
             break;
         if (dbuf_putc(&dbuf, c)) {
             dbuf_free(&dbuf);
-            return JS_EXCEPTION;
+            return JS_ThrowOutOfMemory(ctx);
         }
         max_size--;
     }
@@ -1815,7 +1815,7 @@ static JSValue js_std_urlGet(JSContext *ctx, JSValueConst this_val,
     dbuf_putc(&cmd_buf, '\0');
     if (dbuf_error(&cmd_buf)) {
         dbuf_free(&cmd_buf);
-        return JS_EXCEPTION;
+        return JS_ThrowOutOfMemory(ctx);
     }
     //    printf("%s\n", (char *)cmd_buf.buf);
     f = popen((char *)cmd_buf.buf, "r");
@@ -1851,8 +1851,10 @@ static JSValue js_std_urlGet(JSContext *ctx, JSValueConst this_val,
         if (!strcmp(buf, "\r\n"))
             break;
     }
-    if (dbuf_error(header_buf))
+    if (dbuf_error(header_buf)) {
+        JS_ThrowOutOfMemory(ctx);
         goto fail;
+    }
     header_buf->size -= 2; /* remove the trailing CRLF */
 
     /* download the data */
@@ -1862,8 +1864,10 @@ static JSValue js_std_urlGet(JSContext *ctx, JSValueConst this_val,
             break;
         dbuf_put(data_buf, (uint8_t *)buf, len);
     }
-    if (dbuf_error(data_buf))
+    if (dbuf_error(data_buf)) {
+        JS_ThrowOutOfMemory(ctx);
         goto fail;
+    }
     if (binary_flag) {
         response = JS_NewArrayBufferCopy(ctx,
                                          data_buf->buf, data_buf->size);

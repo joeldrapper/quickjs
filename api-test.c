@@ -2336,6 +2336,56 @@ static void json_stringify_oom(void)
     JS_FreeRuntime(rt);
 }
 
+// FILE.readAsString() and friends returned JS_EXCEPTION without throwing
+// when their DynBuf could not grow
+static void std_dbuf_oom(void)
+{
+    static const char setup_code[] =
+        "import * as std from 'std';\n"
+        "globalThis.std = std;\n"
+        "globalThis.f = std.tmpfile();\n"
+        "f.puts('x'.repeat(2 * 1024 * 1024));\n"
+        "globalThis.url = '['.repeat(512 * 1024);\n";
+    static const char *const tests[] = {
+        "f.seek(0, std.SEEK_SET); f.readAsString()",
+        "f.seek(0, std.SEEK_SET); f.readAsArrayBuffer()",
+#if !defined(__wasi__)
+        "std.urlGet(url)", // fails while building the curl command line
+#endif
+    };
+    JSValue ret, exception;
+    JSMemoryUsage stats;
+    JSRuntime *rt;
+    JSContext *ctx;
+    size_t i;
+
+    rt = new_runtime();
+    js_std_init_handlers(rt);
+    ctx = JS_NewContext(rt);
+    js_init_module_std(ctx, "std");
+    ret = JS_Eval(ctx, setup_code, strlen(setup_code), "<input>",
+                  JS_EVAL_TYPE_MODULE);
+    ret = js_std_await(ctx, ret);
+    assert(!JS_IsException(ret));
+    JS_FreeValue(ctx, ret);
+
+    for (i = 0; i < countof(tests); i++) {
+        JS_ComputeMemoryUsage(rt, &stats);
+        JS_SetMemoryLimit(rt, (size_t)stats.malloc_size + 1024 * 1024);
+        ret = eval(ctx, tests[i]);
+        JS_SetMemoryLimit(rt, 0);
+        assert(JS_IsException(ret));
+        assert(JS_HasException(ctx));
+        exception = JS_GetException(ctx);
+        assert(JS_IsError(exception));
+        JS_FreeValue(ctx, exception);
+    }
+
+    js_std_free_handlers(rt);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+}
+
 struct dynamic_import_state {
     int import_calls;
     int attribute_calls;
@@ -2877,6 +2927,7 @@ int main(void)
     private_symbols();
     new_context_low_memory();
     json_stringify_oom();
+    std_dbuf_oom();
     map_across_contexts();
     wyhash_vectors();
     string_hash_8_and_16_bits();
