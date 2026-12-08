@@ -50071,7 +50071,7 @@ static JSValue js_regexp_escape(JSContext *ctx, JSValueConst this_val,
                     goto hex2;
             } else if (strchr(",-=<>#&!%:;@~'`\"", c)) {
                 goto hex2;
-            } else if (c != '_') {
+            } else if (strchr("^$\\.*+?()[]{}|/", c)) {
                 string_buffer_putc8(b, '\\');
             }
             string_buffer_putc8(b, c);

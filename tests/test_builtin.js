@@ -1004,6 +1004,10 @@ function test_regexp()
     assert(a, ["123a23", "3"]);
     a = "ab".split(/(c)*/);
     assert(a, ["a", undefined, "b"]);
+
+    assert(RegExp.escape("\x7f"), "\x7f");
+    assert(new RegExp(RegExp.escape("a\x7f"), "u").test("a\x7f"));
+    assert(new RegExp(RegExp.escape("a\x7f"), "v").test("a\x7f"));
 }
 
 function test_symbol()
