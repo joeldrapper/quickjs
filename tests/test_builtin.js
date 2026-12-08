@@ -283,6 +283,14 @@ function test_array()
         err = true;
     }
     assert(err && a.toString() === "1,2,3,4");
+
+    // array length modification with possible compaction
+    a = [0, 1, 2, 3, 4, 5, 6, 7];
+    a[10] = 1;
+    a.length = 0;
+    a[10] = 2;
+    assert(a.length, 11);
+    assert(a.toString(), ",,,,,,,,,,2");
 }
 
 function test_string()
