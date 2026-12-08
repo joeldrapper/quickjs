@@ -2827,6 +2827,107 @@ static void regexp_class_strings_bytecode(void)
     }
 }
 
+static int fail_alloc_countdown; // 0 means don't fail
+
+static bool fail_alloc(void)
+{
+    return fail_alloc_countdown > 0 && --fail_alloc_countdown == 0;
+}
+
+static void *fail_calloc(void *opaque, size_t count, size_t size)
+{
+    return fail_alloc() ? NULL : calloc(count, size);
+}
+
+static void *fail_malloc(void *opaque, size_t size)
+{
+    return fail_alloc() ? NULL : malloc(size);
+}
+
+static void fail_free(void *opaque, void *ptr)
+{
+    free(ptr);
+}
+
+static void *fail_realloc(void *opaque, void *ptr, size_t size)
+{
+    return fail_alloc() ? NULL : realloc(ptr, size);
+}
+
+// an allocation failure while compiling a regexp must throw, not produce
+// a regexp with missing parts or read past the end of a buffer
+static void regexp_compile_alloc_failure(void)
+{
+    static const JSMallocFunctions mf = {
+        fail_calloc, fail_malloc, fail_free, fail_realloc, NULL,
+    };
+    static const char setup_code[] =
+        "var names = '', flags = [], tests = [];\n"
+        "for (var i = 0; i < 64; i++)\n"
+        "  names += '(?<name' + i + '>.)';\n"
+        "tests.push([() => new RegExp(names),\n"
+        "            re => Object.keys(re.exec('x'.repeat(64)).groups).length === 64]);\n"
+        // move the class across the byte code buffer's growth boundaries
+        "for (let k = 0; k < 32; k++)\n"
+        "  tests.push([() => new RegExp('^'.repeat(k) + '[\\u0100-\\u0200]*'),\n"
+        "              re => re.exec('\\u0150')[0] === '\\u0150']);\n"
+        "for (var a = 0x1F1E6; a <= 0x1F1FF; a++)\n"
+        "  for (var b = 0x1F1E6; b <= 0x1F1FF; b++)\n"
+        "    flags.push(String.fromCodePoint(a, b));\n"
+        "var count = re => flags.filter(s => re.test(s)).length;\n"
+        "var total = count(/^\\p{RGI_Emoji_Flag_Sequence}$/v);\n"
+        "tests.push([() => new RegExp('^\\\\p{RGI_Emoji_Flag_Sequence}$', 'v'),\n"
+        "            re => count(re) === total]);\n"
+        "tests.length;\n";
+    JSValue global_object, tests, test, compile, check, ret, ok;
+    JSRuntime *rt;
+    JSContext *ctx;
+    int32_t n_tests;
+    int i, n;
+
+    rt = JS_NewRuntime2(&mf, NULL);
+    assert(rt);
+    JS_SetDumpFlags(rt, JS_ABORT_ON_LEAKS);
+    ctx = JS_NewContext(rt);
+    assert(ctx);
+    ret = eval(ctx, setup_code);
+    assert(!JS_IsException(ret));
+    assert(!JS_ToInt32(ctx, &n_tests, ret));
+    JS_FreeValue(ctx, ret);
+    global_object = JS_GetGlobalObject(ctx);
+    tests = JS_GetPropertyStr(ctx, global_object, "tests");
+    for (i = 0; i < n_tests; i++) {
+        test = JS_GetPropertyUint32(ctx, tests, i);
+        compile = JS_GetPropertyUint32(ctx, test, 0);
+        check = JS_GetPropertyUint32(ctx, test, 1);
+        for (n = 1;; n++) {
+            fail_alloc_countdown = n;
+            ret = JS_Call(ctx, compile, JS_UNDEFINED, 0, NULL);
+            if (fail_alloc_countdown > 0) {
+                // no allocation failed, so we've tried them all
+                fail_alloc_countdown = 0;
+                assert(!JS_IsException(ret));
+                JS_FreeValue(ctx, ret);
+                break;
+            }
+            if (JS_IsException(ret)) {
+                JS_FreeValue(ctx, JS_GetException(ctx));
+                continue;
+            }
+            ok = JS_Call(ctx, check, JS_UNDEFINED, 1, &ret);
+            assert(JS_IsBool(ok) && JS_ToBool(ctx, ok));
+            JS_FreeValue(ctx, ret);
+        }
+        JS_FreeValue(ctx, check);
+        JS_FreeValue(ctx, compile);
+        JS_FreeValue(ctx, test);
+    }
+    JS_FreeValue(ctx, tests);
+    JS_FreeValue(ctx, global_object);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+}
+
 int main(void)
 {
     cfunctions();
@@ -2882,5 +2983,6 @@ int main(void)
     string_hash_8_and_16_bits();
     random_bytes();
     regexp_class_strings_bytecode();
+    regexp_compile_alloc_failure();
     return 0;
 }

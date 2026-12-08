@@ -879,11 +879,16 @@ static bool is_unicode_char(int c)
             (c == '_'));
 }
 
-/* XXX: memory error test */
+typedef struct {
+    REStringList *sl;
+    bool oom;
+} SeqPropState;
+
 static void seq_prop_cb(void *opaque, const uint32_t *seq, int seq_len)
 {
-    REStringList *sl = opaque;
-    re_string_add(sl, seq_len, seq);
+    SeqPropState *sps = opaque;
+    if (!sps->oom && re_string_add(sps->sl, seq_len, seq))
+        sps->oom = true;
 }
 
 static int parse_unicode_property(REParseState *s, REStringList *cr,
@@ -962,11 +967,12 @@ static int parse_unicode_property(REParseState *s, REStringList *cr,
             }
         }
         if (ret < 0 && !is_inv && allow_sequence_prop) {
+            SeqPropState sps = { cr, false };
             CharRange cr_tmp;
             cr_init(&cr_tmp, s->opaque, lre_realloc);
-            ret = unicode_sequence_prop(name, seq_prop_cb, cr, &cr_tmp);
+            ret = unicode_sequence_prop(name, seq_prop_cb, &sps, &cr_tmp);
             cr_free(&cr_tmp);
-            if (ret == -1) {
+            if (ret == -1 || sps.oom) {
                 re_string_list_free(cr);
                 goto out_of_memory;
             }
@@ -2054,6 +2060,8 @@ static int re_parse_term(REParseState *s, bool is_backward_dir)
             dbuf_putc(&s->group_names, 0);
             dbuf_putc(&s->group_names, 0);
         parse_capture:
+            if (dbuf_error(&s->group_names))
+                return re_parse_out_of_memory(s);
             if (s->capture_count >= CAPTURE_COUNT_MAX)
                 return re_parse_error(s, "too many captures");
             last_atom_start = s->byte_code.size;
@@ -2301,6 +2309,9 @@ static int re_parse_term(REParseState *s, bool is_backward_dir)
             if (last_atom_start < 0) {
                 return re_parse_error(s, "nothing to repeat");
             }
+            // the atom is scanned below and must have been emitted in full
+            if (dbuf_error(&s->byte_code))
+                goto out_of_memory;
             {
                 bool need_capture_init, add_zero_advance_check;
                 int len, pos;
