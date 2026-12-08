@@ -15,6 +15,8 @@ function test_printf()
     assert(std.sprintf("%10.1f", 2.1), "       2.1");
     assert(std.sprintf("%*.*f", 10, 2, -2.13), "     -2.13");
     assert(std.sprintf("%#lx", 0x7fffffffffffffffn), "0x7fffffffffffffff");
+    // some libcs fail when the precision overflows int, others wrap it
+    assert(std.sprintf("a%.2147483648f", 1).startsWith("a"));
 }
 
 function test_file1()
