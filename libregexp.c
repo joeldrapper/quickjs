@@ -1752,6 +1752,7 @@ static int re_parse_captures(REParseState *s, int *phas_named_captures,
                                     dbuf_putc(&s->byte_code, capture_index);
                                 n++;
                             }
+                            p--; // back up to the '>', the for loop skips it
                         }
                     }
                     capture_index++;

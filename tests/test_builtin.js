@@ -1004,6 +1004,16 @@ function test_regexp()
     assert(a, ["123a23", "3"]);
     a = "ab".split(/(c)*/);
     assert(a, ["a", undefined, "b"]);
+
+    // forward references to named groups after a group name
+    a = /\k<b>(?<a>\()(?<b>x)/.exec("(x");
+    assert(a, ["(x", "(", "x"]);
+    a = /\k<b>(?<a>[(])(?<b>x)/.exec("(x");
+    assert(a, ["(x", "(", "x"]);
+    a = /(?<=\k<b>(?<a>(x))(?<b>y))$/.exec("yxy");
+    assert(a, ["", "x", "x", "y"]);
+    a = /\k<b>(?<a>(?<b>x))/.exec("x");
+    assert(a, ["x", "x", "x"]);
 }
 
 function test_symbol()
