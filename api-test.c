@@ -2336,6 +2336,45 @@ static void json_stringify_oom(void)
     JS_FreeRuntime(rt);
 }
 
+// running out of memory in Function.prototype.bind must not leave a bound
+// function object without its JSBoundFunction record
+static void function_bind_oom(void)
+{
+    static const char setup_code[] =
+        "globalThis.f = () => f.bind(null, 1, 2, 3);\n"
+        "f();\n"; // set up lazily initialized properties now
+    JSValue global_object, func, ret;
+    JSMemoryUsage stats;
+    uint32_t headroom;
+    JSRuntime *rt;
+    JSContext *ctx;
+
+    rt = new_runtime();
+    ctx = JS_NewContext(rt);
+    global_object = JS_GetGlobalObject(ctx);
+
+    ret = eval(ctx, setup_code);
+    assert(!JS_IsException(ret));
+    JS_FreeValue(ctx, ret);
+
+    func = JS_GetPropertyStr(ctx, global_object, "f");
+    assert(JS_IsFunction(ctx, func));
+
+    for (headroom = 0; headroom < 2048; headroom++) {
+        JS_ComputeMemoryUsage(rt, &stats);
+        JS_SetMemoryLimit(rt, (size_t)stats.malloc_size + headroom);
+        ret = JS_Call(ctx, func, JS_UNDEFINED, 0, NULL);
+        JS_SetMemoryLimit(rt, 0);
+        JS_FreeValue(ctx, ret);
+        JS_FreeValue(ctx, JS_GetException(ctx));
+    }
+
+    JS_FreeValue(ctx, func);
+    JS_FreeValue(ctx, global_object);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+}
+
 struct dynamic_import_state {
     int import_calls;
     int attribute_calls;
@@ -2877,6 +2916,7 @@ int main(void)
     private_symbols();
     new_context_low_memory();
     json_stringify_oom();
+    function_bind_oom();
     map_across_contexts();
     wyhash_vectors();
     string_hash_8_and_16_bits();

@@ -42943,19 +42943,25 @@ static JSValue js_function_bind(JSContext *ctx, JSValueConst this_val,
     if (JS_IsException(prototype))
         return JS_EXCEPTION;
     
+    // allocate bf first: the finalizer and mark function expect it to be set
+    arg_count = max_int(0, argc - 1);
+    bf = js_malloc(ctx, sizeof(*bf) + arg_count * sizeof(JSValue));
+    if (!bf) {
+        JS_FreeValue(ctx, prototype);
+        return JS_EXCEPTION;
+    }
+
     func_obj = JS_NewObjectProtoClass(ctx, prototype,
                                  JS_CLASS_BOUND_FUNCTION);
     
     JS_FreeValue(ctx, prototype);
 
-    if (JS_IsException(func_obj))
+    if (JS_IsException(func_obj)) {
+        js_free(ctx, bf);
         return JS_EXCEPTION;
+    }
     p = JS_VALUE_GET_OBJ(func_obj);
     p->is_constructor = JS_IsConstructor(ctx, this_val);
-    arg_count = max_int(0, argc - 1);
-    bf = js_malloc(ctx, sizeof(*bf) + arg_count * sizeof(JSValue));
-    if (!bf)
-        goto exception;
     bf->func_obj = js_dup(this_val);
     bf->this_val = js_dup(argv[0]);
     bf->argc = arg_count;
