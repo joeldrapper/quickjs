@@ -1004,6 +1004,9 @@ function test_regexp()
     assert(a, ["123a23", "3"]);
     a = "ab".split(/(c)*/);
     assert(a, ["a", undefined, "b"]);
+
+    /* syntax check */
+    assert(/-&&/v.test("-&&"), true);
 }
 
 function test_symbol()
