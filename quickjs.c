@@ -17232,6 +17232,10 @@ static JSValue JS_IteratorNext1(JSContext *ctx, JSValueConst enum_obj,
         goto fail;
     if (likely(done == 0)) {
         *pdone = false;
+        if (flags & JS_ITERATOR_NEXT_DROP_VALUE) {
+            JS_FreeValue(ctx, obj);
+            return JS_UNDEFINED;
+        }
         return obj;
     } else if (done != 2) {
         JS_FreeValue(ctx, obj);
